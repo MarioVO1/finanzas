@@ -75,7 +75,7 @@ label.f{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
 .btn.ghost{background:transparent;font-size:13px;padding:9px;font-weight:600}
 input[type="date"].in{display:block;width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;min-height:46px;text-align:left}
 input[type="date"].in::-webkit-date-and-time-value{text-align:left}
-.payrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.payrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
 .err{color:var(--warn);font-size:12.5px;min-height:18px;margin:-4px 0 8px}
 .donut{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .donut svg{width:132px;height:132px;flex:none}
@@ -194,6 +194,9 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
           <label for="c-previa">Saldo anterior de tarjeta</label><input class="in" id="c-previa" type="text" inputmode="decimal">
           <label>Deuda total de tarjeta</label><span class="ro" id="c-deuda"></span>
         </div>
+        <label class="f" for="mover-monto">Mover efectivo a cajitas</label>
+        <input class="in" id="mover-monto" type="text" inputmode="decimal" placeholder="Cuánto vas a mover" autocomplete="off">
+        <div class="payrow"><button class="btn ghost" type="button" data-act="mover">Mover</button><button class="btn ghost" type="button" data-act="mover-todo" id="btn-mover-todo">Mover todo</button></div>
         <label class="f" for="pago-monto">Pagar tarjeta (sale de tus cajitas)</label>
         <input class="in" id="pago-monto" type="text" inputmode="decimal" placeholder="Cuánto pagaste" autocomplete="off">
         <div class="payrow"><button class="btn ghost" type="button" data-act="pagar-tarjeta">Registrar pago</button><button class="btn ghost" type="button" data-act="pago-total">Pagar todo</button></div>
@@ -338,7 +341,7 @@ function handleErr(e){
   else setStatus('Sin conexión con la base de datos.',true);
 }
 function editing(){
-  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto'));
+  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto'));
 }
 function load(silent){
   if(!token){ showLock(''); return Promise.resolve(); }
@@ -441,6 +444,7 @@ function renderMargen(){
   var v=$('#margen-val'); v.textContent=money(mg); v.classList.toggle('neg',mg<0);
   $('#margen-msg').textContent=mg<0?'No te alcanza para cubrir la tarjeta y tu colchón. Evita compras con crédito por ahora.':'Es lo que puedes gastar sin tocar tu colchón ni quedarte debiendo la tarjeta.';
   $('#c-efectivo').value=state.caja.efectivo||''; $('#c-ahorro').value=state.caja.ahorro||''; $('#c-colchon').value=state.caja.colchon||''; $('#c-previa').value=state.caja.previa||'';
+  $('#btn-mover-todo').textContent=(state.caja.efectivo||0)>0?'Mover todo ('+money(state.caja.efectivo)+')':'Mover todo';
   $('#c-deuda').textContent='− '+money(deuda);
   var d=diasPago(hoyD), txt='Una compra de hoy con crédito se paga el '+fechaCorta(d.pago)+' (en '+d.dias+' días).';
   if(hoyD.getDate()<=DIA_CORTE){
@@ -469,6 +473,16 @@ function ajusteCaja(m,dir){
   if(!k) return;
   var delta=(m.tipo==="gasto"?-1:1)*m.monto*dir;
   state.caja[k]=Math.round(((state.caja[k]||0)+delta)*100)/100;
+}
+function moverACajitas(monto){
+  var ef=state.caja.efectivo||0;
+  if(!(monto>0)){ toast("Escribe cuánto vas a mover."); return; }
+  if(monto>ef+0.005){ toast("Solo tienes "+money(ef)+" en efectivo."); return; }
+  commit(function(){
+    state.caja.efectivo=Math.max(0,Math.round((ef-monto)*100)/100);
+    state.caja.ahorro=Math.round(((state.caja.ahorro||0)+monto)*100)/100;
+  },"Moviste "+money(monto)+" del efectivo a tus cajitas.",true);
+  $("#mover-monto").value="";
 }
 function pagarTarjeta(monto){
   var deuda=calcDeuda(state.movs)+(state.caja.previa||0);
@@ -506,6 +520,8 @@ document.addEventListener('click',function(e){
   else if(a==='edit-presup'){ ui.editPres=!ui.editPres; renderPresup(); }
   else if(a==='del'){ var id=t.dataset.id; var old=state.movs.filter(function(m){return m.id===id})[0]; commit(function(){ state.movs=state.movs.filter(function(m){return m.id!==id}); if(old) ajusteCaja(old,-1); },'Movimiento eliminado.',true); }
   else if(a==='pagar-tarjeta'){ pagarTarjeta(parseMonto($('#pago-monto').value)); }
+  else if(a==='mover'){ moverACajitas(parseMonto($('#mover-monto').value)); }
+  else if(a==='mover-todo'){ if(!((state.caja.efectivo||0)>0)){ toast('No tienes efectivo para mover.'); return; } moverACajitas(state.caja.efectivo); }
   else if(a==='pago-total'){ var dt=calcDeuda(state.movs)+(state.caja.previa||0); $('#pago-monto').value=dt>0?String(Math.round(dt*100)/100):''; $('#pago-monto').focus(); }
   else if(a==='destino'){ ui.destino=v; renderChips(); }
   else if(a==='salir'){ try{ localStorage.removeItem(TK); }catch(x){} token=''; state={movs:[],presup:{},caja:{efectivo:0,ahorro:0,colchon:0,previa:0}}; render(); showLock(''); }
@@ -521,6 +537,7 @@ document.addEventListener('change',function(e){
     commit(function(){ state.presup[t.dataset.cat]=parseMonto(t.value); },null,false);
   }
 });
+$('#mover-monto').addEventListener('keydown',function(e){ if(e.key==='Enter') moverACajitas(parseMonto($('#mover-monto').value)); });
 $('#pago-monto').addEventListener('keydown',function(e){ if(e.key==='Enter') pagarTarjeta(parseMonto($('#pago-monto').value)); });
 ['#monto','#nota','#fecha'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') addMov(); }); });
 $('#lock-form').addEventListener('submit',function(e){
