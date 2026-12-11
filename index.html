@@ -147,8 +147,13 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
 .citem.done .amt{color:var(--muted)}
 .x.ok:hover{color:var(--gold)}
 .formula .vl{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
-#pr-list .pill{white-space:normal}
-#pr-list small{display:block;margin-top:2px}
+.pr-item{padding:10px 0;border-bottom:1px solid var(--line)}
+.pr-item:last-child{border-bottom:0}
+.pr-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.pr-row b{font-weight:600;font-size:13.5px;min-width:0;overflow-wrap:anywhere}
+.pr-row .amt{flex:none}
+.pr-item .pill{margin-top:6px;white-space:normal}
+.pr-why{color:var(--muted);font-size:11.5px;margin-top:4px;overflow-wrap:anywhere}
 .tabs.sub button{padding:6px 13px;font-size:13px}
 .minibtn{border:1px solid var(--gold);background:var(--gold-soft);color:var(--gold);border-radius:8px;padding:5px 9px;font-size:12px;font-weight:700;white-space:nowrap;flex:none}
 .minibtn:hover{background:var(--gold);color:#1a1405}
@@ -1027,7 +1032,7 @@ function renderPrio(){
   if(!out.length){ el.innerHTML='<li class="empty">No hay nada pendiente. Añade productos a tu lista de deseos.</li>'; more.hidden=true; return; }
   var shown=cui.prioAll?out:out.slice(0,PRIO_MAX);
   el.innerHTML=shown.map(function(x){
-    return '<li class="mov citem"><div class="mov-main"><b>'+esc(x.n)+'</b><small><span class="pill '+x.cls+'">'+esc(x.tag)+'</span> '+esc(x.why)+'</small></div><span class="amt">'+money(x.p)+'</span></li>';
+    return '<li class="pr-item"><div class="pr-row"><b>'+esc(x.n)+'</b><span class="amt">'+money(x.p)+'</span></div><span class="pill '+x.cls+'">'+esc(x.tag)+'</span><div class="pr-why">'+esc(x.why)+'</div></li>';
   }).join('');
   more.hidden=out.length<=PRIO_MAX; more.textContent=cui.prioAll?'Ver menos':'Ver todas ('+out.length+')';
 }
