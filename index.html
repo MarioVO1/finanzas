@@ -153,6 +153,9 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
 .pr-row b{font-weight:600;font-size:13.5px;min-width:0;overflow-wrap:anywhere}
 .pr-row .amt{flex:none}
 .pr-item .pill{margin-top:6px;white-space:normal}
+.seg.tres{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg.tres button{padding:9px 4px;font-size:12.5px}
+.pr-aviso{color:var(--warn);margin:0 0 8px}
 .pr-pay{font-size:12px;margin-top:4px;overflow-wrap:anywhere}
 .pr-pay b{color:var(--gold);font-weight:700}
 .pr-pay.no{color:var(--warn)}
@@ -215,19 +218,22 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
         <label>Suscripciones de los próximos 7 días</label><span class="ro" id="pr-sub"></span>
         <label for="p-renta">Apartar para ahorro de renta este mes</label><input class="in" id="p-renta" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
       </div>
-      <div class="seg" role="group" aria-label="Temporada">
-        <button type="button" data-cact="pr-modo" data-v="clases" aria-pressed="true">Estoy en clases</button>
+      <div class="seg tres" role="group" aria-label="Temporada">
+        <button type="button" data-cact="pr-modo" data-v="auto" aria-pressed="true">Automático por fecha</button>
+        <button type="button" data-cact="pr-modo" data-v="clases" aria-pressed="false">Estoy en clases</button>
         <button type="button" data-cact="pr-modo" data-v="vacaciones" aria-pressed="false">Estoy en vacaciones</button>
       </div>
       <div class="formula">
         <label for="p-semc">Junto por semana con clases</label><input class="in" id="p-semc" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
         <label for="p-semv">Junto por semana en vacaciones</label><input class="in" id="p-semv" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+        <label for="p-regreso">Regreso a clases</label><input class="in" id="p-regreso" type="date">
       </div>
       <div class="formula">
         <label for="p-corte">Día de corte de tu tarjeta (1 a 28)</label><input class="in" id="p-corte" type="text" inputmode="numeric" placeholder="18" autocomplete="off">
         <label for="p-pago">Día límite de pago (1 a 28)</label><input class="in" id="p-pago" type="text" inputmode="numeric" placeholder="28" autocomplete="off">
       </div>
       <p class="note" id="pr-est"></p>
+      <p class="note pr-aviso" id="pr-aviso" hidden></p>
       <ul class="movs" id="pr-list" style="max-height:none"></ul>
       <button class="btn ghost" type="button" data-cact="pr-todas" id="pr-more" hidden></button>
     </section>
@@ -499,7 +505,7 @@ function handleErr(e){
   else setStatus('Sin conexión con la base de datos.',true);
 }
 function editing(){
-  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto,#c-producto,#c-precio,#c-fecha,#r-producto,#r-dias,#r-precio,#r-ultima,#s-nombre,#s-monto,#s-dia,#p-renta,#p-semc,#p-semv,#p-corte,#p-pago'));
+  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto,#c-producto,#c-precio,#c-fecha,#r-producto,#r-dias,#r-precio,#r-ultima,#s-nombre,#s-monto,#s-dia,#p-renta,#p-semc,#p-semv,#p-corte,#p-pago,#p-regreso'));
 }
 function load(silent){
   if(!token){ showLock(''); return Promise.resolve(); }
@@ -845,7 +851,7 @@ document.addEventListener('click',function(e){
   else if(a==='comprado'){ toggleComprado(id); }
   else if(a==='editar'){ startEdit(id); }
   else if(a==='borrar'){ delC(id); }
-  else if(a==='pr-modo'){ setAj('modoVac',v==='vacaciones'); }
+  else if(a==='pr-modo'){ setAj('modo',v); }
   else if(a==='pr-todas'){ cui.prioAll=!cui.prioAll; renderPrio(); }
 });
 ['#c-producto','#c-precio','#c-fecha'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') submitC(); }); });
@@ -1026,7 +1032,7 @@ var SK='finanzas-semanal-v1';
 function getAj(k){
   var c=state.caja; if(c[k]!==undefined) return c[k];
   try{ var j=JSON.parse(localStorage.getItem(SK)||'null'); if(j&&j[k]!==undefined) return j[k]; }catch(e){}
-  return k==='modoVac'?false:k==='diaCorte'?DEF_CORTE:k==='diaPago'?DEF_PAGO:0;
+  return k==='modo'?'auto':k==='regreso'?'2027-01-25':k==='diaCorte'?DEF_CORTE:k==='diaPago'?DEF_PAGO:0;
 }
 var DEF_CORTE=DIA_CORTE, DEF_PAGO=DIA_PAGO;
 function aplicaTarjeta(){
@@ -1050,10 +1056,22 @@ function setAj(k,v){
   commit(function(){ state.caja[k]=v; },null,false);
   renderPrio();
 }
-function semActiva(){ return getAj('modoVac')?(Number(getAj('semVacas'))||0):(Number(getAj('semClases'))||0); }
-function etaTxt(falta,sem){
-  if(!(sem>0)) return {t:'Con $0 por semana no se alcanza; registra un ingreso o cambia la cifra.',warn:true};
-  return {t:'≈ '+plural(Math.max(1,Math.ceil(falta/sem-1e-9)),'semana')};
+function metaAhorro(){
+  var hoy=hoyMid(), modo=getAj('modo'), vac=(Number(getAj('semVacas'))||0)/7, cla=(Number(getAj('semClases'))||0)/7;
+  var reg=dParse(String(getAj('regreso'))); if(isNaN(reg.getTime())) reg=hoy;
+  var prog=[0], acc=0, i, r;
+  for(i=1;i<=3650;i++){ r=modo==='clases'?cla:modo==='vacaciones'?vac:(addDias(hoy,i-1)<reg?vac:cla); acc+=r; prog.push(acc); }
+  return {prog:prog,vac:vac*7,cla:cla*7,modo:modo,reg:reg};
+}
+function etaFecha(falta,m){
+  var p=m.prog, n=p.length-1;
+  if(!(p[n]>=falta-0.005)) return {t:'Sin fecha estimada',warn:true,sin:true};
+  var lo=1, hi=n;
+  while(lo<hi){ var mid=(lo+hi)>>1; if(p[mid]>=falta-0.005) hi=mid; else lo=mid+1; }
+  var hoy=hoyMid(), d=addDias(hoy,lo);
+  var lunes=addDias(d,-((d.getDay()+6)%7)), lunesHoy=addDias(hoy,-((hoy.getDay()+6)%7));
+  if(lunes.getTime()===lunesHoy.getTime()) return {t:'≈ esta semana'};
+  return {t:'≈ semana del '+lunes.getDate()+' de '+MESES_LARGO[lunes.getMonth()]+(lunes.getFullYear()!==hoy.getFullYear()?' de '+lunes.getFullYear():'')};
 }
 function renderPrio(){
   aplicaTarjeta();
@@ -1067,10 +1085,11 @@ function renderPrio(){
   $('#pr-mg').textContent=money(mg); $('#pr-rec').textContent='− '+money(recSum); $('#pr-sub').textContent='− '+money(subSum);
   var inp=$('#p-renta'); if(document.activeElement!==inp) inp.value=renta||'';
   [['#p-corte','diaCorte'],['#p-pago','diaPago']].forEach(function(x){ var i=$(x[0]); if(document.activeElement!==i) i.value=getAj(x[1]); });
-  var vac=!!getAj('modoVac'), sem=semActiva();
+  var meta=metaAhorro(), modo=meta.modo;
   [['#p-semc','semClases'],['#p-semv','semVacas']].forEach(function(x){ var i=$(x[0]); if(document.activeElement!==i) i.value=getAj(x[1])||''; });
-  document.querySelectorAll('[data-cact="pr-modo"]').forEach(function(b){ b.setAttribute('aria-pressed',String(b.dataset.v===(vac?'vacaciones':'clases'))); });
-  $('#pr-est').textContent='Los plazos son solo una estimación con tus '+money(sem)+' por semana ('+(vac?'vacaciones':'clases')+'). Si registras un ingreso en Finanzas, tu margen sube y los plazos se acortan.';
+  var ir=$('#p-regreso'); if(document.activeElement!==ir) ir.value=getAj('regreso');
+  document.querySelectorAll('[data-cact="pr-modo"]').forEach(function(b){ b.setAttribute('aria-pressed',String(b.dataset.v===modo)); });
+  $('#pr-est').textContent='Es solo una estimación. '+(modo==='auto'?'Hasta el '+fechaCorta(meta.reg)+' cuentas '+money(meta.vac)+' por semana (vacaciones) y después '+money(meta.cla)+' (clases).':'Usas '+money(modo==='clases'?meta.cla:meta.vac)+' por semana ('+modo+') sin importar la fecha.')+' Si registras un ingreso en Finanzas, tu margen sube y los plazos se acortan.';
   $('#pr-msg').textContent=disp<=0?'Por ahora no te queda para compras nuevas: ya está apartado lo de los próximos 7 días.':'Disponible para compras: tu margen menos lo que viene en los próximos 7 días y lo que apartas para la renta.';
   var el=$('#pr-list'), more=$('#pr-more');
   if(!(cs.loaded&&rs.loaded&&ss.loaded)){ el.innerHTML='<li class="empty">Cargando…</li>'; more.hidden=true; return; }
@@ -1080,18 +1099,21 @@ function renderPrio(){
     out.push({n:x.r.producto,p:x.r.precio,tag:x.e.d<0?'atrasado':'toca ya',cls:'alta',why:x.e.d<0?'Lleva '+plural(-x.e.d,'día')+' de retraso: es algo que usas seguido.':'Toca hoy: es algo que usas seguido.'});
   });
   var run=disp, bloq=null, cum=0, efec=Number(state.caja.efectivo)||0;
-  var NOCRED={no:true};
   cs.items.filter(function(c){return c.estado==='pendiente'}).sort(function(a,b){
     return PRIO_N[a.prioridad]-PRIO_N[b.prioridad]||a.precio-b.precio||a.producto.localeCompare(b.producto);
   }).forEach(function(w){
-    if(bloq){ cum=redondea(cum+w.precio); out.push({n:w.producto,p:w.precio,tag:'esperando',cls:'',why:'Va después de «'+bloq.producto+'», que es la siguiente en tu orden.',eta:etaTxt(cum,sem),pay:NOCRED}); }
+    if(bloq){ cum=redondea(cum+w.precio); out.push({n:w.producto,p:w.precio,tag:'esperando',cls:'',why:'Va después de «'+bloq.producto+'», que es la siguiente en tu orden.',eta:etaFecha(cum,meta)}); }
     else if(run>=w.precio-0.005){ run=redondea(run-w.precio); var pay=pagarCon(w.precio,efec); if(pay.cash) efec=redondea(efec-w.precio); out.push({pay:pay,n:w.producto,p:w.precio,tag:'cabe',cls:'media',why:'Prioridad '+w.prioridad+': después de comprarla te quedan '+money(Math.max(0,run))+'.'}); }
-    else { bloq=w; cum=redondea(w.precio-run); out.push({eta:etaTxt(cum,sem),pay:NOCRED,n:w.producto,p:w.precio,tag:'todavía no: faltan '+money(redondea(w.precio-run)),cls:'alta',why:'Prioridad '+w.prioridad+': con '+money(Math.max(0,run))+' disponibles aún no alcanza.'}); }
+    else { bloq=w; cum=redondea(w.precio-run); out.push({eta:etaFecha(cum,meta),n:w.producto,p:w.precio,tag:'todavía no: faltan '+money(redondea(w.precio-run)),cls:'alta',why:'Prioridad '+w.prioridad+': con '+money(Math.max(0,run))+' disponibles aún no alcanza.'}); }
   });
   if(!out.length){ el.innerHTML='<li class="empty">No hay nada pendiente. Añade productos a tu lista de deseos.</li>'; more.hidden=true; return; }
+  var sin=out.some(function(x){return x.eta&&x.eta.sin}), av=$('#pr-aviso');
+  var todoCero=modo==='clases'?!(meta.cla>0):modo==='vacaciones'?!(meta.vac>0):!(meta.cla>0)&&!(meta.vac>0);
+  av.hidden=!sin;
+  av.textContent=todoCero?'Con $0 por semana no se alcanza; registra un ingreso o cambia la cifra.':'Con tus cifras actuales no se alcanza a juntar lo que falta; registra un ingreso o cambia la cifra.';
   var shown=cui.prioAll?out:out.slice(0,PRIO_MAX);
   el.innerHTML=shown.map(function(x){
-    return '<li class="pr-item"><div class="pr-row"><b>'+esc(x.n)+'</b><span class="amt">'+money(x.p)+'</span></div><span class="pill '+x.cls+'">'+esc(x.tag)+'</span><div class="pr-why">'+esc(x.why)+'</div>'+(x.pay?(x.pay.no?'<div class="pr-pay no">Sin crédito: todavía no te alcanza para comprarlo.</div>':'<div class="pr-pay"><b>Pagar con: '+esc(x.pay.l)+'</b> · '+esc(x.pay.t)+'</div>'):'')+(x.eta?'<div class="pr-eta'+(x.eta.warn?' warn':'')+'">'+esc(x.eta.t)+'</div>':'')+'</li>';
+    return '<li class="pr-item"><div class="pr-row"><b>'+esc(x.n)+'</b><span class="amt">'+money(x.p)+'</span></div><span class="pill '+x.cls+'">'+esc(x.tag)+'</span><div class="pr-why">'+esc(x.why)+'</div>'+(x.pay?'<div class="pr-pay"><b>Pagar con: '+esc(x.pay.l)+'</b> · '+esc(x.pay.t)+'</div>':'')+(x.eta?'<div class="pr-eta'+(x.eta.warn?' warn':'')+'">'+esc(x.eta.t)+'</div>':'')+'</li>';
   }).join('');
   more.hidden=out.length<=PRIO_MAX; more.textContent=cui.prioAll?'Ver menos':'Ver todas ('+out.length+')';
 }
@@ -1099,13 +1121,16 @@ document.addEventListener('change',function(e){ if(e.target.id==='p-renta') setR
 document.addEventListener('change',function(e){
   if(e.target.id==='p-semc') setAj('semClases',parseMonto(e.target.value));
   else if(e.target.id==='p-semv') setAj('semVacas',parseMonto(e.target.value));
+  else if(e.target.id==='p-regreso'){
+    if(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(e.target.value)) setAj('regreso',e.target.value); else renderPrio();
+  }
   else if(e.target.id==='p-corte'||e.target.id==='p-pago'){
     var n=parseInt(e.target.value,10);
     if(!(n>=1&&n<=28)){ toast('El día debe estar entre 1 y 28.'); renderPrio(); return; }
     setAj(e.target.id==='p-corte'?'diaCorte':'diaPago',n);
   }
 });
-['#p-semc','#p-semv','#p-corte','#p-pago'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); }); });
+['#p-semc','#p-semv','#p-corte','#p-pago','#p-regreso'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); }); });
 $('#p-renta').addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); });
 
 function renderAllC(){ renderCompras(); renderRec(); renderSubs(); }
