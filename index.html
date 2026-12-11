@@ -146,6 +146,9 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
 .citem.done .mov-main b{text-decoration:line-through;color:var(--muted)}
 .citem.done .amt{color:var(--muted)}
 .x.ok:hover{color:var(--gold)}
+.formula .vl{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+#pr-list .pill{white-space:normal}
+#pr-list small{display:block;margin-top:2px}
 .tabs.sub button{padding:6px 13px;font-size:13px}
 .minibtn{border:1px solid var(--gold);background:var(--gold-soft);color:var(--gold);border-radius:8px;padding:5px 9px;font-size:12px;font-weight:700;white-space:nowrap;flex:none}
 .minibtn:hover{background:var(--gold);color:#1a1405}
@@ -191,6 +194,19 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
       <h2 class="eyebrow" id="t-cmargen">Tu margen de compra</h2>
       <div class="margen-big" id="cm-val">$0</div>
       <div class="note" id="cm-msg"></div>
+    </section>
+    <section class="panel" id="p-prio" aria-labelledby="t-prio">
+      <h2 class="eyebrow" id="t-prio">Qué comprar primero</h2>
+      <div class="margen-big" id="pr-disp">$0</div>
+      <div class="note" id="pr-msg"></div>
+      <div class="formula">
+        <label>Tu margen de compra</label><span class="vl" id="pr-mg"></span>
+        <label>Recurrentes de los próximos 7 días</label><span class="ro" id="pr-rec"></span>
+        <label>Suscripciones de los próximos 7 días</label><span class="ro" id="pr-sub"></span>
+        <label for="p-renta">Apartar para ahorro de renta este mes</label><input class="in" id="p-renta" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+      </div>
+      <ul class="movs" id="pr-list" style="max-height:none"></ul>
+      <button class="btn ghost" type="button" data-cact="pr-todas" id="pr-more" hidden></button>
     </section>
     <nav class="tabs sub" aria-label="Apartados de Compras">
       <button type="button" data-sub="deseos" aria-pressed="true">Lista de deseos</button>
@@ -460,7 +476,7 @@ function handleErr(e){
   else setStatus('Sin conexión con la base de datos.',true);
 }
 function editing(){
-  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto,#c-producto,#c-precio,#c-fecha,#r-producto,#r-dias,#r-precio,#r-ultima,#s-nombre,#s-monto,#s-dia'));
+  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto,#c-producto,#c-precio,#c-fecha,#r-producto,#r-dias,#r-precio,#r-ultima,#s-nombre,#s-monto,#s-dia,#p-renta'));
 }
 function load(silent){
   if(!token){ showLock(''); return Promise.resolve(); }
@@ -753,6 +769,7 @@ function renderCForm(){
   $('#c-chips-prio').innerHTML=PRIOS.map(function(k){return '<button type="button" class="chip" data-cact="prio" data-v="'+k+'" aria-pressed="'+(k===cui.prio)+'">'+cap(k)+'</button>'}).join('');
 }
 function renderCompras(){
+  renderPrio();
   var deuda=calcDeuda(state.movs)+(state.caja.previa||0), mg=calcMargen(state.caja,deuda);
   var pend=cs.items.reduce(function(a,c){return a+(c.estado==='pendiente'?c.precio:0)},0);
   var v=$('#cm-val'); v.textContent=money(mg); v.classList.toggle('neg',mg<0);
@@ -805,6 +822,7 @@ document.addEventListener('click',function(e){
   else if(a==='comprado'){ toggleComprado(id); }
   else if(a==='editar'){ startEdit(id); }
   else if(a==='borrar'){ delC(id); }
+  else if(a==='pr-todas'){ cui.prioAll=!cui.prioAll; renderPrio(); }
 });
 ['#c-producto','#c-precio','#c-fecha'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') submitC(); }); });
 /* ---------- recurrentes y suscripciones ---------- */
@@ -865,6 +883,7 @@ function renderRForm(){
   $('#r-chips-cat').innerHTML=CCATS.map(function(k){return '<button type="button" class="chip" data-cact="r-cat" data-v="'+esc(k)+'" aria-pressed="'+(k===rui.cat)+'">'+esc(k)+'</button>'}).join('');
 }
 function renderRec(){
+  renderPrio();
   var el=$('#r-list');
   if(!rs.loaded){ el.innerHTML='<li class="empty">Cargando…</li>'; return; }
   if(!rs.ok){ el.innerHTML='<li class="empty">'+SQL2+'</li>'; return; }
@@ -918,6 +937,7 @@ function renderSForm(){
   $('#s-chips-estado').innerHTML=['activa','pausada'].map(function(k){return '<button type="button" class="chip" data-cact="s-estado" data-v="'+k+'" aria-pressed="'+(k===sui.estado)+'">'+cap(k)+'</button>'}).join('');
 }
 function renderSubs(){
+  renderPrio();
   var el=$('#s-list'), act=ss.items.filter(function(s){return s.estado==='activa'});
   var total=act.reduce(function(a,s){return a+s.monto},0);
   $('#s-total').textContent=money(total);
@@ -962,6 +982,57 @@ function pausarS(id){
   var n=Object.assign({},s,{estado:s.estado==='activa'?'pausada':'activa'});
   saveX(ss,'guardar_suscripcion','p_sus',n,renderSubs,n.estado==='pausada'?'Suscripción pausada.':'Suscripción reanudada.',function(){ saveX(ss,'guardar_suscripcion','p_sus',s,renderSubs); });
 }
+
+/* ---------- qué comprar primero ---------- */
+var RK='finanzas-renta-v1', PRIO_MAX=5, DIAS_VENTANA=7;
+function mesHoy(){ return ymd(new Date()).slice(0,7); }
+function redondea(n){ return Math.round(n*100)/100; }
+function getRenta(){
+  var c=state.caja;
+  if(c.rentaMes!==undefined) return c.rentaMes===mesHoy()?(Number(c.renta)||0):0;
+  try{ var j=JSON.parse(localStorage.getItem(RK)||'null'); if(j&&j.mes===mesHoy()) return Number(j.monto)||0; }catch(e){}
+  return 0;
+}
+function setRenta(m){
+  try{ localStorage.setItem(RK,JSON.stringify({mes:mesHoy(),monto:m})); }catch(e){}
+  commit(function(){ state.caja.renta=m; state.caja.rentaMes=mesHoy(); },null,false);
+  renderPrio();
+}
+function renderPrio(){
+  var hoy=hoyMid();
+  var mg=calcMargen(state.caja,calcDeuda(state.movs)+(state.caja.previa||0));
+  var recSum=0, subSum=0, renta=getRenta();
+  if(rs.ok) rs.items.forEach(function(r){ if(estadoR(r).d<=DIAS_VENTANA) recSum+=r.precio; });
+  if(ss.ok) ss.items.forEach(function(s){ if(s.estado==='activa'&&difDias(proxCobro(s),hoy)<=DIAS_VENTANA) subSum+=s.monto; });
+  var disp=redondea(mg-recSum-subSum-renta);
+  var v=$('#pr-disp'); v.textContent=money(disp); v.classList.toggle('neg',disp<0);
+  $('#pr-mg').textContent=money(mg); $('#pr-rec').textContent='− '+money(recSum); $('#pr-sub').textContent='− '+money(subSum);
+  var inp=$('#p-renta'); if(document.activeElement!==inp) inp.value=renta||'';
+  $('#pr-msg').textContent=disp<=0?'Por ahora no te queda para compras nuevas: ya está apartado lo de los próximos 7 días.':'Disponible para compras: tu margen menos lo que viene en los próximos 7 días y lo que apartas para la renta.';
+  var el=$('#pr-list'), more=$('#pr-more');
+  if(!(cs.loaded&&rs.loaded&&ss.loaded)){ el.innerHTML='<li class="empty">Cargando…</li>'; more.hidden=true; return; }
+  if(!(cs.ok&&rs.ok&&ss.ok)){ el.innerHTML='<li class="empty">Para armar esta lista faltan datos de Compras. Revisa que ya hayas ejecutado compras.sql y compras2.sql en Supabase.</li>'; more.hidden=true; return; }
+  var out=[];
+  rs.items.map(function(r){return {r:r,e:estadoR(r)}}).filter(function(x){return x.e.d<=0}).sort(function(a,b){return a.e.d-b.e.d}).forEach(function(x){
+    out.push({n:x.r.producto,p:x.r.precio,tag:x.e.d<0?'atrasado':'toca ya',cls:'alta',why:x.e.d<0?'Lleva '+plural(-x.e.d,'día')+' de retraso: es algo que usas seguido.':'Toca hoy: es algo que usas seguido.'});
+  });
+  var run=disp, bloq=null;
+  cs.items.filter(function(c){return c.estado==='pendiente'}).sort(function(a,b){
+    return PRIO_N[a.prioridad]-PRIO_N[b.prioridad]||a.precio-b.precio||a.producto.localeCompare(b.producto);
+  }).forEach(function(w){
+    if(bloq) out.push({n:w.producto,p:w.precio,tag:'esperando',cls:'',why:'Va después de «'+bloq.producto+'», que es la siguiente en tu orden.'});
+    else if(run>=w.precio-0.005){ run=redondea(run-w.precio); out.push({n:w.producto,p:w.precio,tag:'cabe',cls:'media',why:'Prioridad '+w.prioridad+': después de comprarla te quedan '+money(Math.max(0,run))+'.'}); }
+    else { bloq=w; out.push({n:w.producto,p:w.precio,tag:'todavía no: faltan '+money(redondea(w.precio-run)),cls:'alta',why:'Prioridad '+w.prioridad+': con '+money(Math.max(0,run))+' disponibles aún no alcanza.'}); }
+  });
+  if(!out.length){ el.innerHTML='<li class="empty">No hay nada pendiente. Añade productos a tu lista de deseos.</li>'; more.hidden=true; return; }
+  var shown=cui.prioAll?out:out.slice(0,PRIO_MAX);
+  el.innerHTML=shown.map(function(x){
+    return '<li class="mov citem"><div class="mov-main"><b>'+esc(x.n)+'</b><small><span class="pill '+x.cls+'">'+esc(x.tag)+'</span> '+esc(x.why)+'</small></div><span class="amt">'+money(x.p)+'</span></li>';
+  }).join('');
+  more.hidden=out.length<=PRIO_MAX; more.textContent=cui.prioAll?'Ver menos':'Ver todas ('+out.length+')';
+}
+document.addEventListener('change',function(e){ if(e.target.id==='p-renta') setRenta(parseMonto(e.target.value)); });
+$('#p-renta').addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); });
 
 function renderAllC(){ renderCompras(); renderRec(); renderSubs(); }
 function setSub(t){
