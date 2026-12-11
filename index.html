@@ -153,6 +153,9 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
 .pr-row b{font-weight:600;font-size:13.5px;min-width:0;overflow-wrap:anywhere}
 .pr-row .amt{flex:none}
 .pr-item .pill{margin-top:6px;white-space:normal}
+.pr-pay{font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.pr-pay b{color:var(--gold);font-weight:700}
+.pr-pay.no{color:var(--warn)}
 .pr-eta{color:var(--gold);font-size:12px;font-weight:700;margin-top:4px}
 .pr-eta.warn{color:var(--warn);font-weight:600}
 .pr-why{color:var(--muted);font-size:11.5px;margin-top:4px;overflow-wrap:anywhere}
@@ -219,6 +222,10 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
       <div class="formula">
         <label for="p-semc">Junto por semana con clases</label><input class="in" id="p-semc" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
         <label for="p-semv">Junto por semana en vacaciones</label><input class="in" id="p-semv" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+      </div>
+      <div class="formula">
+        <label for="p-corte">Día de corte de tu tarjeta (1 a 28)</label><input class="in" id="p-corte" type="text" inputmode="numeric" placeholder="18" autocomplete="off">
+        <label for="p-pago">Día límite de pago (1 a 28)</label><input class="in" id="p-pago" type="text" inputmode="numeric" placeholder="28" autocomplete="off">
       </div>
       <p class="note" id="pr-est"></p>
       <ul class="movs" id="pr-list" style="max-height:none"></ul>
@@ -492,7 +499,7 @@ function handleErr(e){
   else setStatus('Sin conexión con la base de datos.',true);
 }
 function editing(){
-  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto,#c-producto,#c-precio,#c-fecha,#r-producto,#r-dias,#r-precio,#r-ultima,#s-nombre,#s-monto,#s-dia,#p-renta,#p-semc,#p-semv'));
+  var a=document.activeElement; return !!(a&&a.matches&&a.matches('#c-efectivo,#c-ahorro,#c-colchon,#c-previa,[data-cat],#monto,#nota,#pago-monto,#mover-monto,#c-producto,#c-precio,#c-fecha,#r-producto,#r-dias,#r-precio,#r-ultima,#s-nombre,#s-monto,#s-dia,#p-renta,#p-semc,#p-semv,#p-corte,#p-pago'));
 }
 function load(silent){
   if(!token){ showLock(''); return Promise.resolve(); }
@@ -1019,7 +1026,24 @@ var SK='finanzas-semanal-v1';
 function getAj(k){
   var c=state.caja; if(c[k]!==undefined) return c[k];
   try{ var j=JSON.parse(localStorage.getItem(SK)||'null'); if(j&&j[k]!==undefined) return j[k]; }catch(e){}
-  return k==='modoVac'?false:0;
+  return k==='modoVac'?false:k==='diaCorte'?DEF_CORTE:k==='diaPago'?DEF_PAGO:0;
+}
+var DEF_CORTE=DIA_CORTE, DEF_PAGO=DIA_PAGO;
+function aplicaTarjeta(){
+  var c=Number(getAj('diaCorte'))||DEF_CORTE, p=Number(getAj('diaPago'))||DEF_PAGO;
+  if(c!==DIA_CORTE||p!==DIA_PAGO){ DIA_CORTE=c; DIA_PAGO=p; renderMargen(); }
+}
+function pagarCon(precio,efectivo){
+  var hoy=hoyMid();
+  if(precio<100&&efectivo>=precio) return {l:'Efectivo',t:'Cuesta menos de $100 y tu efectivo lo cubre.',cash:true};
+  var corte=new Date(hoy.getFullYear(),hoy.getMonth()+(hoy.getDate()>DIA_CORTE?1:0),DIA_CORTE);
+  var faltan=difDias(corte,hoy);
+  if(faltan<=6){
+    var d=addDias(corte,1), p=diasPago(d);
+    return {l:'Crédito desde el '+fechaCorta(d),t:(faltan===0?'Hoy es el corte.':'Faltan '+plural(faltan,'día')+' para el corte.')+' Si esperas, tendrás '+plural(p.dias,'día')+' para pagar. Si no, usa débito.'};
+  }
+  var q=diasPago(hoy);
+  return {l:'Crédito',t:'Tienes '+plural(q.dias,'día')+' para pagar (hasta el '+fechaCorta(q.pago)+').'};
 }
 function setAj(k,v){
   try{ var j=JSON.parse(localStorage.getItem(SK)||'null')||{}; j[k]=v; localStorage.setItem(SK,JSON.stringify(j)); }catch(e){}
@@ -1032,6 +1056,7 @@ function etaTxt(falta,sem){
   return {t:'≈ '+plural(Math.max(1,Math.ceil(falta/sem-1e-9)),'semana')};
 }
 function renderPrio(){
+  aplicaTarjeta();
   var hoy=hoyMid();
   var mg=calcMargen(state.caja,calcDeuda(state.movs)+(state.caja.previa||0));
   var recSum=0, subSum=0, renta=getRenta();
@@ -1041,6 +1066,7 @@ function renderPrio(){
   var v=$('#pr-disp'); v.textContent=money(disp); v.classList.toggle('neg',disp<0);
   $('#pr-mg').textContent=money(mg); $('#pr-rec').textContent='− '+money(recSum); $('#pr-sub').textContent='− '+money(subSum);
   var inp=$('#p-renta'); if(document.activeElement!==inp) inp.value=renta||'';
+  [['#p-corte','diaCorte'],['#p-pago','diaPago']].forEach(function(x){ var i=$(x[0]); if(document.activeElement!==i) i.value=getAj(x[1]); });
   var vac=!!getAj('modoVac'), sem=semActiva();
   [['#p-semc','semClases'],['#p-semv','semVacas']].forEach(function(x){ var i=$(x[0]); if(document.activeElement!==i) i.value=getAj(x[1])||''; });
   document.querySelectorAll('[data-cact="pr-modo"]').forEach(function(b){ b.setAttribute('aria-pressed',String(b.dataset.v===(vac?'vacaciones':'clases'))); });
@@ -1053,18 +1079,19 @@ function renderPrio(){
   rs.items.map(function(r){return {r:r,e:estadoR(r)}}).filter(function(x){return x.e.d<=0}).sort(function(a,b){return a.e.d-b.e.d}).forEach(function(x){
     out.push({n:x.r.producto,p:x.r.precio,tag:x.e.d<0?'atrasado':'toca ya',cls:'alta',why:x.e.d<0?'Lleva '+plural(-x.e.d,'día')+' de retraso: es algo que usas seguido.':'Toca hoy: es algo que usas seguido.'});
   });
-  var run=disp, bloq=null, cum=0;
+  var run=disp, bloq=null, cum=0, efec=Number(state.caja.efectivo)||0;
+  var NOCRED={no:true};
   cs.items.filter(function(c){return c.estado==='pendiente'}).sort(function(a,b){
     return PRIO_N[a.prioridad]-PRIO_N[b.prioridad]||a.precio-b.precio||a.producto.localeCompare(b.producto);
   }).forEach(function(w){
-    if(bloq){ cum=redondea(cum+w.precio); out.push({n:w.producto,p:w.precio,tag:'esperando',cls:'',why:'Va después de «'+bloq.producto+'», que es la siguiente en tu orden.',eta:etaTxt(cum,sem)}); }
-    else if(run>=w.precio-0.005){ run=redondea(run-w.precio); out.push({n:w.producto,p:w.precio,tag:'cabe',cls:'media',why:'Prioridad '+w.prioridad+': después de comprarla te quedan '+money(Math.max(0,run))+'.'}); }
-    else { bloq=w; cum=redondea(w.precio-run); out.push({eta:etaTxt(cum,sem),n:w.producto,p:w.precio,tag:'todavía no: faltan '+money(redondea(w.precio-run)),cls:'alta',why:'Prioridad '+w.prioridad+': con '+money(Math.max(0,run))+' disponibles aún no alcanza.'}); }
+    if(bloq){ cum=redondea(cum+w.precio); out.push({n:w.producto,p:w.precio,tag:'esperando',cls:'',why:'Va después de «'+bloq.producto+'», que es la siguiente en tu orden.',eta:etaTxt(cum,sem),pay:NOCRED}); }
+    else if(run>=w.precio-0.005){ run=redondea(run-w.precio); var pay=pagarCon(w.precio,efec); if(pay.cash) efec=redondea(efec-w.precio); out.push({pay:pay,n:w.producto,p:w.precio,tag:'cabe',cls:'media',why:'Prioridad '+w.prioridad+': después de comprarla te quedan '+money(Math.max(0,run))+'.'}); }
+    else { bloq=w; cum=redondea(w.precio-run); out.push({eta:etaTxt(cum,sem),pay:NOCRED,n:w.producto,p:w.precio,tag:'todavía no: faltan '+money(redondea(w.precio-run)),cls:'alta',why:'Prioridad '+w.prioridad+': con '+money(Math.max(0,run))+' disponibles aún no alcanza.'}); }
   });
   if(!out.length){ el.innerHTML='<li class="empty">No hay nada pendiente. Añade productos a tu lista de deseos.</li>'; more.hidden=true; return; }
   var shown=cui.prioAll?out:out.slice(0,PRIO_MAX);
   el.innerHTML=shown.map(function(x){
-    return '<li class="pr-item"><div class="pr-row"><b>'+esc(x.n)+'</b><span class="amt">'+money(x.p)+'</span></div><span class="pill '+x.cls+'">'+esc(x.tag)+'</span><div class="pr-why">'+esc(x.why)+'</div>'+(x.eta?'<div class="pr-eta'+(x.eta.warn?' warn':'')+'">'+esc(x.eta.t)+'</div>':'')+'</li>';
+    return '<li class="pr-item"><div class="pr-row"><b>'+esc(x.n)+'</b><span class="amt">'+money(x.p)+'</span></div><span class="pill '+x.cls+'">'+esc(x.tag)+'</span><div class="pr-why">'+esc(x.why)+'</div>'+(x.pay?(x.pay.no?'<div class="pr-pay no">Sin crédito: todavía no te alcanza para comprarlo.</div>':'<div class="pr-pay"><b>Pagar con: '+esc(x.pay.l)+'</b> · '+esc(x.pay.t)+'</div>'):'')+(x.eta?'<div class="pr-eta'+(x.eta.warn?' warn':'')+'">'+esc(x.eta.t)+'</div>':'')+'</li>';
   }).join('');
   more.hidden=out.length<=PRIO_MAX; more.textContent=cui.prioAll?'Ver menos':'Ver todas ('+out.length+')';
 }
@@ -1072,8 +1099,13 @@ document.addEventListener('change',function(e){ if(e.target.id==='p-renta') setR
 document.addEventListener('change',function(e){
   if(e.target.id==='p-semc') setAj('semClases',parseMonto(e.target.value));
   else if(e.target.id==='p-semv') setAj('semVacas',parseMonto(e.target.value));
+  else if(e.target.id==='p-corte'||e.target.id==='p-pago'){
+    var n=parseInt(e.target.value,10);
+    if(!(n>=1&&n<=28)){ toast('El día debe estar entre 1 y 28.'); renderPrio(); return; }
+    setAj(e.target.id==='p-corte'?'diaCorte':'diaPago',n);
+  }
 });
-['#p-semc','#p-semv'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); }); });
+['#p-semc','#p-semv','#p-corte','#p-pago'].forEach(function(s){ $(s).addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); }); });
 $('#p-renta').addEventListener('keydown',function(e){ if(e.key==='Enter') e.target.blur(); });
 
 function renderAllC(){ renderCompras(); renderRec(); renderSubs(); }
