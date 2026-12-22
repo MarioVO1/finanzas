@@ -166,6 +166,12 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
 .minibtn{border:1px solid var(--gold);background:var(--gold-soft);color:var(--gold);border-radius:8px;padding:5px 9px;font-size:12px;font-weight:700;white-space:nowrap;flex:none}
 .minibtn:hover{background:var(--gold);color:#1a1405}
 .sus-off .mov-main b,.sus-off .amt{color:var(--muted)}
+.cortes{display:contents}
+.citem{flex-wrap:wrap}
+.cpay{flex-basis:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:4px}
+.cpay button{border:1px solid var(--line);background:var(--panel-2);border-radius:10px;padding:10px 4px;font-size:12.5px;font-weight:600}
+.cpay button:hover{border-color:var(--gold);color:var(--gold)}
+.cpay .sin{color:var(--muted)}
 @media (max-width:980px){
   .clayout{grid-template-columns:1fr}
 }
@@ -356,6 +362,7 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
           <label for="c-ahorro">Cajitas y ahorro</label><input class="in" id="c-ahorro" type="text" inputmode="decimal">
           <label for="c-colchon">Colchón intocable</label><input class="in" id="c-colchon" type="text" inputmode="decimal">
           <label for="c-previa">Saldo anterior de tarjeta</label><input class="in" id="c-previa" type="text" inputmode="decimal">
+          <div class="cortes" id="cortes"></div>
           <label>Deuda total de tarjeta</label><span class="ro" id="c-deuda"></span>
         </div>
         <label class="f" for="mover-monto">Mover efectivo a cajitas</label>
@@ -363,7 +370,7 @@ ul.movs{list-style:none;margin:0;padding:0;max-height:760px;overflow-y:auto}
         <div class="payrow"><button class="btn ghost" type="button" data-act="mover">Mover</button><button class="btn ghost" type="button" data-act="mover-todo" id="btn-mover-todo">Mover todo</button></div>
         <label class="f" for="pago-monto">Pagar tarjeta (sale de tus cajitas)</label>
         <input class="in" id="pago-monto" type="text" inputmode="decimal" placeholder="Cuánto pagaste" autocomplete="off">
-        <div class="payrow"><button class="btn ghost" type="button" data-act="pagar-tarjeta">Registrar pago</button><button class="btn ghost" type="button" data-act="pago-total">Pagar todo</button></div>
+        <div class="payrow"><button class="btn ghost" type="button" data-act="pagar-tarjeta">Registrar pago</button><button class="btn ghost" type="button" data-act="pago-total" id="btn-pago-corte">Pagar corte</button></div>
         <p class="note" id="pago-info"></p>
       </section>
     </div>
@@ -456,6 +463,25 @@ function diasPago(d){
   return {pago:pago,dias:Math.round((pago-base)/864e5)};
 }
 function fechaCorta(d){ return d.getDate()+' '+MESES[d.getMonth()]; }
+function pagoDeFecha(fecha){
+  var y=+fecha.slice(0,4), m=+fecha.slice(5,7)-1, d=+fecha.slice(8,10);
+  if(d>DIA_CORTE) m++;
+  return new Date(y,m,DIA_PAGO);
+}
+function proximoPagoDesde(hoy){
+  var y=hoy.getFullYear(), m=hoy.getMonth();
+  if(hoy.getDate()>DIA_PAGO) m++;
+  return new Date(y,m,DIA_PAGO);
+}
+function deudaPorCorte(movs,previa,hoy){
+  var mapa={};
+  function suma(fecha,monto){ var k=ymd(fecha); mapa[k]=(mapa[k]||0)+monto; }
+  if(previa>0) suma(proximoPagoDesde(hoy),previa);
+  movs.forEach(function(m){ if(m.tipo==='gasto'&&m.metodo==='Crédito'&&!m.pagado) suma(pagoDeFecha(m.fecha),m.monto); });
+  return Object.keys(mapa).sort().map(function(k){
+    return {key:k,fecha:new Date(+k.slice(0,4),+k.slice(5,7)-1,+k.slice(8,10)),monto:Math.round(mapa[k]*100)/100};
+  });
+}
 </script>
 
 <script>
@@ -611,6 +637,9 @@ function renderMargen(){
   $('#c-efectivo').value=state.caja.efectivo||''; $('#c-ahorro').value=state.caja.ahorro||''; $('#c-colchon').value=state.caja.colchon||''; $('#c-previa').value=state.caja.previa||'';
   $('#btn-mover-todo').textContent=(state.caja.efectivo||0)>0?'Mover todo ('+money(state.caja.efectivo)+')':'Mover todo';
   $('#c-deuda').textContent='− '+money(deuda);
+  var cs0=deudaPorCorte(state.movs,state.caja.previa||0,hoyD);
+  $('#cortes').innerHTML=cs0.map(function(c){return '<label>Pago del '+fechaCorta(c.fecha)+'</label><span class="ro">− '+money(c.monto)+'</span>'}).join('');
+  $('#btn-pago-corte').textContent=cs0.length?'Pagar corte ('+money(cs0[0].monto)+')':'Pagar corte';
   var d=diasPago(hoyD), txt='Una compra de hoy con crédito se paga el '+fechaCorta(d.pago)+' (en '+d.dias+' días).';
   if(hoyD.getDate()<=DIA_CORTE){
     var d19=diasPago(new Date(hoyD.getFullYear(),hoyD.getMonth(),DIA_CORTE+1));
@@ -653,11 +682,22 @@ function pagarTarjeta(monto){
   var deuda=calcDeuda(state.movs)+(state.caja.previa||0);
   if(!(monto>0)){ toast("Escribe cuánto pagaste."); return; }
   if(monto>deuda+0.005){ toast("Eso es más de lo que debes ("+money(deuda)+")."); return; }
+  var cs0=deudaPorCorte(state.movs,state.caja.previa||0,hoyD);
+  if(cs0.length>1&&monto>cs0[0].monto+0.005){ toast("Paga primero el corte del "+fechaCorta(cs0[0].fecha)+" ("+money(cs0[0].monto)+")."); return; }
   commit(function(){
-    var pend=0;
-    state.movs.forEach(function(m){ if(m.tipo==="gasto"&&m.metodo==="Crédito"&&!m.pagado){ pend+=m.monto; m.pagado=true; } });
-    state.caja.previa=Math.max(0,Math.round(((state.caja.previa||0)+pend-monto)*100)/100);
-    state.caja.ahorro=Math.round(((state.caja.ahorro||0)-monto)*100)/100;
+    var r2=function(n){ return Math.round(n*100)/100; };
+    var resto=monto;
+    var t=Math.min(resto,state.caja.previa||0);
+    state.caja.previa=r2((state.caja.previa||0)-t); resto=r2(resto-t);
+    var pend=state.movs.filter(function(m){ return m.tipo==="gasto"&&m.metodo==="Crédito"&&!m.pagado; })
+      .sort(function(a,b){ return a.fecha<b.fecha?-1:a.fecha>b.fecha?1:0; });
+    pend.forEach(function(m){
+      if(resto<=0.004) return;
+      m.pagado=true;
+      if(resto>=m.monto-0.004){ resto=r2(resto-m.monto); }
+      else { state.caja.previa=r2((state.caja.previa||0)+m.monto-resto); resto=0; }
+    });
+    state.caja.ahorro=r2((state.caja.ahorro||0)-monto);
   },"Pago de "+money(monto)+" registrado. Te quedan "+money(Math.max(0,deuda-monto))+" por pagar.",true);
   $("#pago-monto").value="";
 }
@@ -687,7 +727,7 @@ document.addEventListener('click',function(e){
   else if(a==='pagar-tarjeta'){ pagarTarjeta(parseMonto($('#pago-monto').value)); }
   else if(a==='mover'){ moverACajitas(parseMonto($('#mover-monto').value)); }
   else if(a==='mover-todo'){ if(!((state.caja.efectivo||0)>0)){ toast('No tienes efectivo para mover.'); return; } moverACajitas(state.caja.efectivo); }
-  else if(a==='pago-total'){ var dt=calcDeuda(state.movs)+(state.caja.previa||0); $('#pago-monto').value=dt>0?String(Math.round(dt*100)/100):''; $('#pago-monto').focus(); }
+  else if(a==='pago-total'){ var cc=deudaPorCorte(state.movs,state.caja.previa||0,hoyD); $('#pago-monto').value=cc.length?String(cc[0].monto):''; $('#pago-monto').focus(); }
   else if(a==='destino'){ ui.destino=v; renderChips(); }
   else if(a==='salir'){ try{ localStorage.removeItem(TK); }catch(x){} token=''; state={movs:[],presup:{},caja:{efectivo:0,ahorro:0,colchon:0,previa:0}}; render(); showLock(''); }
 });
@@ -719,7 +759,8 @@ var CCATS=['Tecnología','Higiene','Decoración','Creador de contenido','Ropa','
 var PRIOS=['alta','media','baja'], PRIO_N={alta:0,media:1,baja:2};
 var TABK='finanzas-tab-v1';
 var cs={items:[],ok:true,loaded:false};
-var cui={cat:'Tecnología',prio:'media',filtro:'todos',edit:null};
+var cui={cat:'Tecnología',prio:'media',filtro:'todos',edit:null,comprando:null};
+var CMAP={'Tecnología':'Otros','Higiene':'Salud','Decoración':'Otros','Creador de contenido':'Otros','Ropa':'Ropa','Otros':'Otros'};
 function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
 function normC(d){
   return (Array.isArray(d)?d:[]).map(function(c){
@@ -783,10 +824,26 @@ function submitC(){
 }
 function toggleComprado(id){
   var c=cs.items.filter(function(x){return x.id===id})[0]; if(!c) return;
-  var n=Object.assign({},c);
-  if(c.estado==='pendiente'){ n.estado='comprado'; n.fecha_compra=ymd(new Date()); }
-  else { n.estado='pendiente'; n.fecha_compra=''; }
-  saveC(n,n.estado==='comprado'?'Marcado como comprado.':'Vuelve a pendientes.',function(){ saveC(c); });
+  if(c.estado==='pendiente'){ cui.comprando=(cui.comprando===id)?null:id; renderCompras(); return; }
+  var n=Object.assign({},c,{estado:'pendiente',fecha_compra:''});
+  var movId='c-'+c.id, old=state.movs.filter(function(m){return m.id===movId})[0];
+  if(!old){ saveC(n,'Vuelve a pendientes.',function(){ saveC(c); }); return; }
+  var before=clone(state);
+  commit(function(){ state.movs=state.movs.filter(function(m){return m.id!==movId}); ajusteCaja(old,-1); },null,false);
+  saveC(n,'Vuelve a pendientes y se te devolvió '+money(old.monto)+'.',function(){ var cur=clone(state); state=clone(before); render(); push(cur,clone(state)); saveC(c); });
+}
+function comprarConMetodo(id,metodo){
+  var c=cs.items.filter(function(x){return x.id===id})[0]; if(!c||c.estado!=='pendiente') return;
+  var hoy=ymd(new Date()), n=Object.assign({},c,{estado:'comprado',fecha_compra:hoy});
+  cui.comprando=null;
+  if(metodo==='Solo'){ saveC(n,'Marcado como comprado.',function(){ saveC(c); }); return; }
+  var mov={id:'c-'+c.id,tipo:'gasto',monto:c.precio,cat:CMAP[c.categoria]||'Otros',metodo:metodo,fecha:hoy,nota:c.producto,pagado:false};
+  var cash=metodo==='Efectivo'?(state.caja.efectivo||0):metodo==='Débito'?(state.caja.ahorro||0):Infinity;
+  var before=clone(state);
+  commit(function(){ state.movs=state.movs.filter(function(m){return m.id!==mov.id}); state.movs.push(mov); ajusteCaja(mov,1); },null,false);
+  var con=metodo==='Débito'?'cajitas o débito':metodo.toLowerCase();
+  var extra=metodo==='Crédito'?' Se paga el '+fechaCorta(pagoDeFecha(hoy))+'.':(c.precio>cash+0.005?' Ojo: tu saldo no alcanzaba, quedó en negativo.':'');
+  saveC(n,'Compraste '+c.producto+' por '+money(c.precio)+' con '+con+'.'+extra,function(){ var cur=clone(state); state=clone(before); render(); push(cur,clone(state)); saveC(c); });
 }
 function renderCForm(){
   var ed=!!cui.edit, c=ed?cs.items.filter(function(x){return x.id===cui.edit})[0]:null;
@@ -823,10 +880,11 @@ function renderCompras(){
     html+='<section class="panel"><h3 class="eyebrow"><span>'+esc(k)+'</span><span>'+(sub>0?'pendiente '+money(sub):'')+'</span></h3><ul class="movs" style="max-height:none">'+list.map(function(c){
       var done=c.estado==='comprado', f=done&&c.fecha_compra?fechaCorta(new Date(c.fecha_compra+'T00:00:00')):'';
       var estado=done?'comprado'+(f?' el '+f:''):'pendiente';
+      var pay=(!done&&cui.comprando===c.id)?'<div class="cpay" role="group" aria-label="Con qué pagaste">'+[['Efectivo','Efectivo',''],['Débito','Cajitas / Débito',''],['Crédito','Crédito',''],['Solo','Solo marcar (ya lo pagué)','sin']].map(function(o){return '<button type="button" class="'+o[2]+'" data-cact="c-pagar" data-id="'+esc(c.id)+'" data-v="'+o[0]+'">'+o[1]+'</button>'}).join('')+'</div>':'';
       return '<li class="mov citem'+(done?' done':'')+'"><div class="mov-main"><b>'+esc(c.producto)+'</b><small><span class="pill '+c.prioridad+'">'+cap(c.prioridad)+'</span> · '+estado+'</small></div><span class="amt">'+money(c.precio)+'</span>'+
         '<button type="button" class="x ok" data-cact="comprado" data-id="'+esc(c.id)+'" aria-label="'+(done?'Volver a pendiente':'Marcar como comprado')+'" title="'+(done?'Volver a pendiente':'Marcar como comprado')+'">'+(done?'↺':'✓')+'</button>'+
         '<button type="button" class="x" data-cact="editar" data-id="'+esc(c.id)+'" aria-label="Editar producto" title="Editar">✎</button>'+
-        '<button type="button" class="x" data-cact="borrar" data-id="'+esc(c.id)+'" aria-label="Eliminar producto" title="Eliminar">×</button></li>';
+        '<button type="button" class="x" data-cact="borrar" data-id="'+esc(c.id)+'" aria-label="Eliminar producto" title="Eliminar">×</button>'+pay+'</li>';
     }).join('')+'</ul></section>';
   });
   el.innerHTML=html||'<div class="panel empty">'+(cs.items.length?'No hay productos con este filtro.':'Tu lista está vacía. Añade el primer producto.')+'</div>';
@@ -849,6 +907,7 @@ document.addEventListener('click',function(e){
   else if(a==='cancelar'){ cancelEdit(); }
   else if(a==='filtro'){ cui.filtro=v; renderCompras(); }
   else if(a==='comprado'){ toggleComprado(id); }
+  else if(a==='c-pagar'){ comprarConMetodo(id,v); }
   else if(a==='editar'){ startEdit(id); }
   else if(a==='borrar'){ delC(id); }
   else if(a==='pr-modo'){ setAj('modo',v); }
